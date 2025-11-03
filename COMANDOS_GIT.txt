@@ -1,0 +1,72 @@
+===========================================
+COMANDOS PARA SUBIR EL PROYECTO A GITHUB
+===========================================
+
+PASO 1: Configurar Git (ejecuta estos comandos primero)
+
+git config user.name "Tu Nombre"
+git config user.email "tu.email@example.com"
+
+O globalmente:
+git config --global user.name "Tu Nombre"
+git config --global user.email "tu.email@example.com"
+
+
+PASO 2: Hacer el Commit Inicial
+
+git commit -m "Initial commit: Sistema de Reservas de Restaurante - Proyecto Final Sistemas Distribuidos"
+
+
+PASO 3: Crear Repositorio en GitHub
+
+1. Ve a https://github.com
+2. Haz clic en "New repository" (botón verde o +)
+3. Nombre: proyecto-final-sistemas-distribuidos
+4. Descripción: Sistema de Reservas de Restaurante - Proyecto Final
+5. Elige Private o Public
+6. NO marques "Initialize with README"
+7. Haz clic en "Create repository"
+
+
+PASO 4: Conectar y Subir
+
+# Reemplaza USERNAME y REPO_NAME con tus valores reales
+git remote add origin https://github.com/USERNAME/REPO_NAME.git
+
+# O si prefieres usar SSH:
+git remote add origin git@github.com:USERNAME/REPO_NAME.git
+
+# Cambiar branch a main
+git branch -M main
+
+# Subir código
+git push -u origin main
+
+
+===========================================
+COMANDOS ÚTILES
+===========================================
+
+# Ver estado
+git status
+
+# Ver qué archivos están listos para commit
+git status --short
+
+# Ver commits
+git log --oneline
+
+# Ver remoto configurado
+git remote -v
+
+# Si necesitas hacer cambios después:
+git add .
+git commit -m "Descripción del cambio"
+git push
+
+===========================================
+
+NOTA: Si te pide autenticación al hacer push:
+- Si usas HTTPS: Necesitarás crear un Personal Access Token en GitHub
+- Si usas SSH: Asegúrate de tener tu clave SSH configurada
+
