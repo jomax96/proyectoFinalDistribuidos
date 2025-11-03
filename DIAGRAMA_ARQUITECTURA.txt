@@ -1,0 +1,117 @@
+═══════════════════════════════════════════════════════════════════════
+           DIAGRAMA DE ARQUITECTURA - SISTEMA DE RESERVAS
+═══════════════════════════════════════════════════════════════════════
+
+                              [USUARIO]
+                                  │
+                                  ▼
+                        ┌──────────────────┐
+                        │   NGINX :80       │
+                        │ Load Balancer     │
+                        │ (Health Checks)   │
+                        └─────────┬─────────┘
+                                  │
+                    ┌─────────────┼─────────────┐
+                    │             │             │
+                    ▼             ▼             ▼
+          ┌─────────────┐ ┌─────────────┐ ┌─────────────┐
+          │ App Node 1  │ │ App Node 2  │ │ App Node 3  │
+          │ Flask :5000 │ │ Flask :5000 │ │ Flask :5000 │
+          │   (Nodo 1)  │ │   (Nodo 2)  │ │   (Nodo 3)  │
+          └──────┬──────┘ └──────┬──────┘ └──────┬──────┘
+                 │               │               │
+                 └───────────────┼───────────────┘
+                                 │
+                 ┌───────────────┼───────────────┐
+                 │               │               │
+                 ▼               ▼               ▼
+        ┌──────────────┐ ┌──────────────┐ ┌──────────────┐
+        │ PostgreSQL   │ │    Redis     │ │   RabbitMQ   │
+        │   :5432      │ │    :6379     │ │    :5672     │
+        │   (SPOF)     │ │   (Cache)    │ │   (Queue)    │
+        │              │ │              │ │              │
+        │ Única        │ │ Caché de     │ │ Cola de      │
+        │ Instancia    │ │ Lecturas     │ │ Escrituras   │
+        └──────────────┘ └──────────────┘ └──────┬───────┘
+                                                  │
+                        ┌────────────────────────┼────────────────────────┐
+                        │                        │                        │
+                        ▼                        ▼                        ▼
+              ┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐
+              │ Notifications    │    │ Recommendations  │    │    Frontend      │
+              │ Microservice     │    │ Microservice     │    │    React         │
+              │    :5001         │    │    :5002         │    │    :3000         │
+              │                  │    │                  │    │                  │
+              │ Consume RabbitMQ │    │ API REST + Cache │    │ GUI para Usuario │
+              └──────────────────┘    └──────────────────┘    └──────────────────┘
+
+═══════════════════════════════════════════════════════════════════════
+                         MONITOREO
+═══════════════════════════════════════════════════════════════════════
+
+        ┌──────────────┐              ┌──────────────┐
+        │  Prometheus  │─────────────▶│   Grafana    │
+        │    :9090     │  Métricas    │    :3001     │
+        └──────┬───────┘              └──────────────┘
+               │
+               │ Scrape de todos los servicios
+               │
+        ┌──────┴───────┬───────────────┬───────────────┐
+        ▼              ▼               ▼               ▼
+   App Nodes    Notifications  Recommendations    PostgreSQL
+   Métricas     Métricas        Métricas          Status
+
+═══════════════════════════════════════════════════════════════════════
+              FLUJO DE ESCRITURA (Reserva)
+═══════════════════════════════════════════════════════════════════════
+
+Usuario → NGINX → App Node
+           │
+           ├─→ 1. Guardar en Redis (caché) ← Respuesta inmediata
+           │
+           ├─→ 2. Encolar en RabbitMQ (escritura asíncrona)
+           │
+           └─→ 3. Worker procesa cola → PostgreSQL
+                 │
+                 └─→ 4. Notificar a Microservicio de Notificaciones
+
+═══════════════════════════════════════════════════════════════════════
+              FLUJO DE LECTURA (Consultar Reservas)
+═══════════════════════════════════════════════════════════════════════
+
+Usuario → NGINX → App Node
+           │
+           ├─→ 1. Consultar Redis (caché)
+           │   │
+           │   ├─→ Si existe: Retornar desde caché ✓
+           │   │
+           │   └─→ Si no existe:
+           │       │
+           │       ├─→ Si BD disponible: Consultar PostgreSQL → Guardar en caché
+           │       │
+           │       └─→ Si BD caída: Usar caché stale (sin expiración)
+
+═══════════════════════════════════════════════════════════════════════
+           MECANISMOS DE TOLERANCIA A FALLOS
+═══════════════════════════════════════════════════════════════════════
+
+1. FALLO DE BASE DE DATOS (SPOF):
+   ✓ Escrituras → RabbitMQ (cola persistente)
+   ✓ Lecturas → Redis (caché + stale cache)
+   ✓ Worker procesa cola automáticamente al restaurar BD
+
+2. FALLO DE NODO:
+   ✓ NGINX detecta mediante health checks
+   ✓ Remueve nodo caído del pool
+   ✓ Redirige tráfico a nodos activos
+
+3. FALLO DE REDIS:
+   ✓ Sistema intenta usar BD directamente
+   ✓ Si BD también falla, usa caché stale
+
+4. FALLO DE RABBITMQ:
+   ✓ Escrituras intentan BD directamente
+   ✓ Si BD falla, se pierden escrituras (caso extremo)
+
+═══════════════════════════════════════════════════════════════════════
+

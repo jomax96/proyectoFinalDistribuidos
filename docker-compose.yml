@@ -1,0 +1,286 @@
+version: '3.8'
+
+services:
+  # Base de datos PostgreSQL (SPOF intencional)
+  postgres:
+    image: postgres:15-alpine
+    container_name: reservas-postgres
+    environment:
+      POSTGRES_DB: reservas_db
+      POSTGRES_USER: reservas_user
+      POSTGRES_PASSWORD: reservas_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reservas_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - reservas-network
+
+  # Redis para caché
+  redis:
+    image: redis:7-alpine
+    container_name: reservas-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - reservas-network
+
+  # RabbitMQ para cola de mensajes
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: reservas-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - reservas-network
+
+  # Aplicación principal - Nodo 1
+  app-main-1:
+    build:
+      context: ./app-main/backend
+      dockerfile: Dockerfile
+    container_name: reservas-app-1
+    environment:
+      - NODE_ID=1
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=reservas_db
+      - DB_USER=reservas_user
+      - DB_PASSWORD=reservas_pass
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+      - NOTIFICATIONS_SERVICE_URL=http://notifications-service:5001
+      - RECOMMENDATIONS_SERVICE_URL=http://recommendations-service:5002
+    depends_on:
+      postgres:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - reservas-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # Aplicación principal - Nodo 2
+  app-main-2:
+    build:
+      context: ./app-main/backend
+      dockerfile: Dockerfile
+    container_name: reservas-app-2
+    environment:
+      - NODE_ID=2
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=reservas_db
+      - DB_USER=reservas_user
+      - DB_PASSWORD=reservas_pass
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+      - NOTIFICATIONS_SERVICE_URL=http://notifications-service:5001
+      - RECOMMENDATIONS_SERVICE_URL=http://recommendations-service:5002
+    depends_on:
+      postgres:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - reservas-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # Aplicación principal - Nodo 3
+  app-main-3:
+    build:
+      context: ./app-main/backend
+      dockerfile: Dockerfile
+    container_name: reservas-app-3
+    environment:
+      - NODE_ID=3
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=reservas_db
+      - DB_USER=reservas_user
+      - DB_PASSWORD=reservas_pass
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+      - NOTIFICATIONS_SERVICE_URL=http://notifications-service:5001
+      - RECOMMENDATIONS_SERVICE_URL=http://recommendations-service:5002
+    depends_on:
+      postgres:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - reservas-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # Microservicio de Notificaciones
+  notifications-service:
+    build:
+      context: ./microservices/notifications
+      dockerfile: Dockerfile
+    container_name: reservas-notifications
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+    ports:
+      - "5001:5001"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - reservas-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # Microservicio de Recomendaciones
+  recommendations-service:
+    build:
+      context: ./microservices/recommendations
+      dockerfile: Dockerfile
+    container_name: reservas-recommendations
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=reservas_db
+      - DB_USER=reservas_user
+      - DB_PASSWORD=reservas_pass
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    ports:
+      - "5002:5002"
+    depends_on:
+      postgres:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    networks:
+      - reservas-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5002/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # NGINX Balanceador de Carga
+  nginx:
+    image: nginx:alpine
+    container_name: reservas-nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - app-main-1
+      - app-main-2
+      - app-main-3
+    networks:
+      - reservas-network
+
+  # Frontend React
+  frontend:
+    build:
+      context: ./app-main/frontend
+      dockerfile: Dockerfile
+    container_name: reservas-frontend
+    environment:
+      - REACT_APP_API_URL=/api
+    depends_on:
+      - nginx
+    networks:
+      - reservas-network
+
+  # Prometheus para monitoreo
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: reservas-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    networks:
+      - reservas-network
+
+  # Grafana para visualización
+  grafana:
+    image: grafana/grafana:latest
+    container_name: reservas-grafana
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infrastructure/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./infrastructure/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    depends_on:
+      - prometheus
+    networks:
+      - reservas-network
+
+volumes:
+  postgres_data:
+  redis_data:
+  rabbitmq_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  reservas-network:
+    driver: bridge
+
